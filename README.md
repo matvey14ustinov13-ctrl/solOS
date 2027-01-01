@@ -36,7 +36,7 @@ Hello from script
 
 ## Что уже есть в solOS 0.1
 
-- Загрузка через Legacy BIOS (собственный boot sector, INT 13h LBA)
+- Загрузка через Legacy BIOS (собственный boot sector, INT 13h CHS)
 - 64-битный Long Mode, VGA 80×25, PS/2 клавиатура (опрос)
 - Встроенный init: сервисы `heartbeat`, `counter`, `crasher` с политиками
   перезапуска `no` / `on-failure` / `always` и лимитом перезапусков
@@ -51,7 +51,8 @@ Hello from script
 - Демо-файлы при старте: `/sys/version` и `/home/user/hello.cmd`
 - Единая сборка:
   - `build/solOS.img` — raw-образ диска (1 МБ);
-  - `build/solOS.iso` — загрузочный ISO (El Torito, floppy-эмуляция, ~1.8 МБ);
+  - `build/solOS.iso` — загрузочный ISO (El Torito, floppy-эмуляция, ~2 МБ);
+    гибридный: также загружается с USB в Legacy BIOS (MBR + ядро в конце образа);
   - запуск обоих образов в QEMU
 
 ## Быстрый старт
@@ -87,8 +88,9 @@ bash build.sh
 Полная очистка: `build.ps1 -Clean` или `bash build.sh --clean`.
 
 ISO собирается через `xorriso` (на Windows скрипт использует WSL, если
-`xorriso` не установлен в самом Windows). Если `xorriso` недоступен, сборка
-продолжается без ISO с предупреждением.
+`xorriso` не установлен в самом Windows), а затем патчится в гибридный образ
+(MBR + ядро после ISO-ФС; в WSL нужен `python3`). Если `xorriso` недоступен,
+сборка продолжается без ISO с предупреждением.
 
 ### Запуск в QEMU
 
@@ -134,9 +136,13 @@ bash run.sh -debugcon file:debug.log
 - **Git** (для сабмодулей)
 - **QEMU** 6.0+ (для запуска)
 - **xorriso** (для сборки ISO; на Windows допускается `xorriso` внутри WSL)
+- **python3** (для гибридной патча ISO в WSL/Linux)
 
 Для запуска: x86_64 с Long Mode, минимум 16 МБ RAM. ISO загружается через
-Legacy BIOS (El Torito floppy-эмуляция); raw-образ — через Legacy BIOS с диска/USB.
+Legacy BIOS (El Torito floppy-эмуляция) или с USB как гибридный образ;
+raw-образ — через Legacy BIOS с диска/USB. **UEFI пока не поддерживается**:
+на UEFI-системе нужно включить CSM/Legacy Boot, иначе USB/ISO не появится
+в UEFI boot menu.
 
 ## Структура репозитория
 

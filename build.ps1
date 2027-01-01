@@ -81,6 +81,42 @@ if ($HaveXorriso) {
         & xorriso -as mkisofs -o $IsoPath -V "SOLOS" -b boot.img $Stage | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "xorriso failed" }
         Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
+
+        # Make ISO hybrid-bootable from USB (Legacy BIOS): install MBR boot
+        # sector and append the kernel payload at a known LBA.
+        $IsoBytes = [System.IO.File]::ReadAllBytes($IsoPath)
+        $ImgBytes = [System.IO.File]::ReadAllBytes($KernelImage)
+        if (($IsoBytes.Length % 2048) -ne 0) {
+            $Pad = 2048 - ($IsoBytes.Length % 2048)
+            $Padded = New-Object byte[] ($IsoBytes.Length + $Pad)
+            [Array]::Copy($IsoBytes, 0, $Padded, 0, $IsoBytes.Length)
+            $IsoBytes = $Padded
+        }
+        $PayloadSize = 256 * 512
+        $Payload = New-Object byte[] $PayloadSize
+        $CopyLen = [Math]::Min($PayloadSize, $ImgBytes.Length - 1024)
+        [Array]::Copy($ImgBytes, 1024, $Payload, 0, $CopyLen)
+        $KernelLba = [int]($IsoBytes.Length / 512)
+        $Boot = New-Object byte[] 512
+        [Array]::Copy($ImgBytes, 0, $Boot, 0, 512)
+        $Patched = $false
+        for ($i = 0; $i -le 512 - 6; $i++) {
+            if ($Boot[$i] -eq 0xC7 -and $Boot[$i+1] -eq 0x06 -and $Boot[$i+4] -eq 0x02 -and $Boot[$i+5] -eq 0x00) {
+                $LbaBytes = [BitConverter]::GetBytes([uint16]$KernelLba)
+                [Array]::Copy($LbaBytes, 0, $Boot, $i + 4, 2)
+                $Patched = $true
+                break
+            }
+        }
+        if (-not $Patched) { throw "Could not locate KERNEL_LBA_START in boot sector" }
+        $TotalSectors = [uint32](($IsoBytes.Length + $Payload.Length) / 512)
+        [Array]::Copy([BitConverter]::GetBytes([uint32]1), 0, $Boot, 454, 4)
+        [Array]::Copy([BitConverter]::GetBytes([uint32]($TotalSectors - 1)), 0, $Boot, 458, 4)
+        [Array]::Copy($Boot, 0, $IsoBytes, 0, 512)
+        $OutIso = New-Object byte[] ($IsoBytes.Length + $Payload.Length)
+        [Array]::Copy($IsoBytes, 0, $OutIso, 0, $IsoBytes.Length)
+        [Array]::Copy($Payload, 0, $OutIso, $IsoBytes.Length, $Payload.Length)
+        [System.IO.File]::WriteAllBytes($IsoPath, $OutIso)
     }
     if (-not (Test-Path $IsoPath)) { throw "ISO was not produced: $IsoPath" }
     $IsoSize = (Get-Item $IsoPath).Length
