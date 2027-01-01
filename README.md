@@ -4,15 +4,15 @@
 проектов:
 
 - [`kernel`](https://github.com/matvey14ustinov13-ctrl/kernel) — ядро
-  (Rust + C + NASM, Legacy BIOS → Long Mode), встроенный init (аналог systemd)
-  и кооперативный планировщик потоков;
+  (Rust + C + NASM; UEFI/GOP и Legacy BIOS → Long Mode), встроенный init
+  (аналог systemd) и кооперативный планировщик потоков;
 - [`shlang`](https://github.com/matvey14ustinov13-ctrl/shlang) — язык shell-скриптов
   на Rust (`core` + `alloc`), используемый как интерактивный shell ОС.
 
 Репозиторий `solOS` — отдельный проект-компоновка: ядро и язык подключаются как
 git-сабмодули, а единые скрипты собирают загрузочный образ ОС и запускают его в QEMU.
 
-Версия: **solOS 0.1.0** (ядро v0.4 + shlang 0.1).
+Версия: **solOS 0.2.0** (ядро v0.5 UEFI/BIOS + shlang 0.1).
 
 ```
 Simple kernel on Rust + C + asm
@@ -34,10 +34,13 @@ Hello from script
 /home/user>
 ```
 
-## Что уже есть в solOS 0.1
+## Что уже есть в solOS 0.2
 
-- Загрузка через Legacy BIOS (собственный boot sector, INT 13h CHS)
-- 64-битный Long Mode, VGA 80×25, PS/2 клавиатура (опрос)
+- **Современная загрузка UEFI/GPT/ESP**: `\EFI\BOOT\BOOTX64.EFI`, GOP-фреймбуфер,
+  передача параметров видео в ядро; образ `build/solOS-uefi.img`
+- Совместимая загрузка через Legacy BIOS (собственный boot sector, INT 13h CHS)
+- 64-битный Long Mode; в UEFI — консоль на линейном фреймбуфере со шрифтом CP866 8×16,
+  в BIOS — VGA 80×25; PS/2-клавиатура (опрос портов, в UEFI через legacy-эмуляцию)
 - Встроенный init: сервисы `heartbeat`, `counter`, `crasher` с политиками
   перезапуска `no` / `on-failure` / `always` и лимитом перезапусков
 - Кооперативный планировщик потоков ядра
@@ -50,10 +53,12 @@ Hello from script
 - Bump-аллокатор `alloc` (куча 224 КБ)
 - Демо-файлы при старте: `/sys/version` и `/home/user/hello.cmd`
 - Единая сборка:
-  - `build/solOS.img` — raw-образ диска (1 МБ);
+  - `build/solOS-uefi.img` — **основной современный образ**: GPT + FAT32 ESP (128 МБ),
+    загрузка UEFI с USB/диска и в QEMU/OVMF;
+  - `build/solOS.img` — raw-образ Legacy BIOS (1 МБ);
   - `build/solOS.iso` — загрузочный ISO (El Torito, floppy-эмуляция, ~2 МБ);
-    гибридный: также загружается с USB в Legacy BIOS (MBR + ядро в конце образа);
-  - запуск обоих образов в QEMU
+    гибридный для Legacy BIOS USB (MBR + ядро в конце образа);
+  - запуск UEFI и BIOS-образов в QEMU
 
 ## Быстрый старт
 
@@ -84,17 +89,40 @@ Linux / macOS:
 bash build.sh
 ```
 
-Результат: `build/solOS.img`, `build/solOS.iso` и `build/build-info.txt`.
+Результат: `build/solOS-uefi.img`, `build/solOS.img`, `build/solOS.iso`
+и `build/build-info.txt`.
 Полная очистка: `build.ps1 -Clean` или `bash build.sh --clean`.
+
+UEFI-образ собирается скриптом `tools/make_uefi_img.sh`: создаётся FAT32 ESP,
+в неё копируются `BOOTX64.EFI` и `KERNEL.BIN`, затем образ оборачивается в GPT.
+На Windows для этого используется WSL с `sgdisk`, `mkfs.fat` и `mtools`.
 
 ISO собирается через `xorriso` (на Windows скрипт использует WSL, если
 `xorriso` не установлен в самом Windows), а затем патчится в гибридный образ
-(MBR + ядро после ISO-ФС; в WSL нужен `python3`). Если `xorriso` недоступен,
-сборка продолжается без ISO с предупреждением.
+(MBR + ядро после ISO-ФС; в WSL нужен `python3`). Если часть инструментов
+недоступна, сборка продолжается без соответствующего образа с предупреждением.
 
 ### Запуск в QEMU
 
-Raw-образ:
+UEFI/GPT-образ (современный режим, OVMF):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run.ps1 -Uefi
+```
+
+```bash
+bash run.sh --uefi
+# или вручную:
+qemu-system-x86_64 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \
+  -drive format=raw,file=build/solOS-uefi.img
+```
+
+Скрипт Windows автоматически находит `edk2-x86_64-code.fd` в QEMU.
+Если OVMF лежит в другом месте, передайте `-Firmware C:\path\OVMF_CODE.fd`
+(или переменную `OVMF_CODE` в Linux).
+
+Legacy raw-образ:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File run.ps1
@@ -121,11 +149,29 @@ qemu-system-x86_64 -cdrom build/solOS.iso -boot d
 ```bash
 qemu-system-x86_64 -drive format=raw,file=build/solOS.img -debugcon file:debug.log
 qemu-system-x86_64 -cdrom build/solOS.iso -boot d -debugcon file:debug.log
+qemu-system-x86_64 -drive if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd \
+  -drive format=raw,file=build/solOS-uefi.img -debugcon file:debug.log
 # или
 bash run.sh -debugcon file:debug.log
 ```
 
 Выход из QEMU: `Ctrl+Alt+2` → `quit` (или закройте окно).
+
+### Запись на USB-флешку
+
+Для современного UEFI-ПК записывайте **`build/solOS-uefi.img`** как raw-образ
+на весь диск (не копируйте файл в существующую файловую систему):
+
+```bash
+# Linux: вместо /dev/sdX укажите свою флешку!
+sudo dd if=build/solOS-uefi.img of=/dev/sdX bs=4M status=progress conv=fsync
+```
+
+В Windows можно использовать Rufus (режим DD) или прямую запись на
+`\\.\PhysicalDriveN` (как делает скрипт разработки; будьте внимательны с номером диска).
+После записи в UEFI boot menu должна появиться запись вида `UEFI: <модель флешки>`.
+Secure Boot нужно выключить. Legacy-образ `solOS.img` записывается аналогично,
+но предназначен для CSM/Legacy BIOS.
 
 ## Требования к сборке
 
@@ -137,12 +183,14 @@ bash run.sh -debugcon file:debug.log
 - **QEMU** 6.0+ (для запуска)
 - **xorriso** (для сборки ISO; на Windows допускается `xorriso` внутри WSL)
 - **python3** (для гибридной патча ISO в WSL/Linux)
+- **gdisk/sgdisk, dosfstools (`mkfs.fat`), mtools** — для сборки UEFI GPT/ESP
+  (на Windows используются из WSL)
+- **OVMF/edk2-x86_64-code.fd** — для UEFI-запуска в QEMU
 
-Для запуска: x86_64 с Long Mode, минимум 16 МБ RAM. ISO загружается через
-Legacy BIOS (El Torito floppy-эмуляция) или с USB как гибридный образ;
-raw-образ — через Legacy BIOS с диска/USB. **UEFI пока не поддерживается**:
-на UEFI-системе нужно включить CSM/Legacy Boot, иначе USB/ISO не появится
-в UEFI boot menu.
+Для запуска: x86_64 с Long Mode, минимум 16 МБ RAM. Основной образ
+`solOS-uefi.img` загружается на современных UEFI-ПК с USB/диска через
+`\EFI\BOOT\BOOTX64.EFI` (Secure Boot должен быть выключен, так как файл не подписан).
+Legacy-образы (`solOS.img`, `solOS.iso`) по-прежнему работают через CSM/Legacy BIOS.
 
 ## Структура репозитория
 
@@ -152,15 +200,16 @@ solOS/
   shlang/        — git-сабмодуль: язык shell-скриптов (core + alloc)
   build.ps1      — сборка образа ОС под Windows
   build.sh       — сборка образа ОС под Linux/macOS
-  run.ps1        — запуск QEMU под Windows (raw или `-Iso`)
-  run.sh         — запуск QEMU под Linux/macOS (raw или `--iso`)
+  run.ps1        — запуск QEMU под Windows (raw, `-Iso`, `-Uefi`)
+  run.sh         — запуск QEMU под Linux/macOS (raw, `--iso`, `--uefi`)
   tools/
-    make_iso.sh  — сборка загрузочного ISO через xorriso
+    make_uefi_img.sh — сборка GPT + FAT32 ESP образа для UEFI
+    make_iso.sh      — сборка загрузочного ISO через xorriso
   VERSION        — версия ОС
   ROADMAP.md     — план развития
   LICENSE        — GPLv3 (ядро), shlang распространяется под MIT
   build/         — результаты сборки (не коммитятся):
-                   solOS.img, solOS.iso, build-info.txt
+                   solOS-uefi.img, solOS.img, solOS.iso, build-info.txt
 ```
 
 Сабмодуль `kernel` сам содержит сабмодуль `shlang` (по пути `kernel/shlang`) —

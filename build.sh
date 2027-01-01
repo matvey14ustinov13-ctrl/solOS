@@ -60,6 +60,21 @@ SHLANG_COMMIT="$(short_commit "$SCRIPT_DIR/shlang")"
 IMAGE_SIZE="$(wc -c < "$OUT_DIR/solOS.img" | tr -d ' ')"
 KERNEL_SIZE="$(wc -c < "$KERNEL_DIR/build/kernel.bin" | tr -d ' ')"
 
+UEFI_LINE=""
+if [ -f "$KERNEL_DIR/build/BOOTX64.EFI" ] && \
+   command -v sgdisk >/dev/null 2>&1 && \
+   command -v mkfs.fat >/dev/null 2>&1 && \
+   command -v mcopy >/dev/null 2>&1; then
+    bash "$SCRIPT_DIR/tools/make_uefi_img.sh"
+    if [ -f "$OUT_DIR/solOS-uefi.img" ]; then
+        UEFI_SIZE="$(wc -c < "$OUT_DIR/solOS-uefi.img" | tr -d ' ')"
+        UEFI_LINE="uefi image    : $UEFI_SIZE bytes
+uefi path     : build/solOS-uefi.img"
+    fi
+else
+    echo "Warning: UEFI image skipped (need BOOTX64.EFI, sgdisk, mkfs.fat, mcopy)" >&2
+fi
+
 ISO_LINE=""
 if command -v xorriso >/dev/null 2>&1 || [ -x /usr/sbin/xorriso ]; then
     bash "$SCRIPT_DIR/tools/make_iso.sh"
@@ -79,13 +94,18 @@ shlang commit : $SHLANG_COMMIT
 kernel binary : $KERNEL_SIZE bytes
 image         : $IMAGE_SIZE bytes
 image path    : build/solOS.img
+$UEFI_LINE
 $ISO_LINE
 EOF
 
 echo "==> Done: build/solOS.img ($IMAGE_SIZE bytes)"
+if [ -f "$OUT_DIR/solOS-uefi.img" ]; then
+    echo "==> Done: build/solOS-uefi.img ($UEFI_SIZE bytes)"
+fi
 if [ -f "$OUT_DIR/solOS.iso" ]; then
     echo "==> Done: build/solOS.iso ($ISO_SIZE bytes)"
 fi
 echo "    solOS $OS_VERSION, kernel $KERNEL_COMMIT, shlang $SHLANG_COMMIT"
 echo ""
-echo "Run:  bash run.sh"
+echo "Run BIOS: bash run.sh"
+echo "Run UEFI: bash run.sh --uefi"

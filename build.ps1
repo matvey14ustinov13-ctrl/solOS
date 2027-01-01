@@ -48,12 +48,40 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutImage = Join-Path $OutDir "solOS.img"
 Copy-Item $KernelImage $OutImage -Force
 
+# ---------- WSL (for Linux image tools on Windows) ----------
+$HaveWsl = [bool](Get-Command "wsl" -ErrorAction SilentlyContinue)
+$WslRoot = $null
+if ($HaveWsl) {
+    $WslPathArg = $PSScriptRoot -replace '\\', '/'
+    $WslRoot = (& wsl -e wslpath -u $WslPathArg 2>$null).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $WslRoot) { $HaveWsl = $false }
+}
+
+# ---------- UEFI GPT/ESP image ----------
+$UefiPath = Join-Path $OutDir "solOS-uefi.img"
+$UefiSize = 0
+$UefiToolsOk = $false
+if ($HaveWsl) {
+    $uefiCheck = & wsl -e sh -c "command -v sgdisk && command -v mkfs.fat && command -v mcopy" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $uefiCheck) { $UefiToolsOk = $true }
+}
+if ($UefiToolsOk) {
+    Write-Host "==> Building UEFI GPT/ESP image" -ForegroundColor Cyan
+    & wsl -e bash "$WslRoot/tools/make_uefi_img.sh"
+    if ($LASTEXITCODE -ne 0) { throw "UEFI image build failed (make_uefi_img.sh via WSL)" }
+    if (-not (Test-Path $UefiPath)) { throw "UEFI image was not produced: $UefiPath" }
+    $UefiSize = (Get-Item $UefiPath).Length
+    Write-Host "==> Done: build\solOS-uefi.img ($UefiSize bytes)" -ForegroundColor Green
+} else {
+    Write-Warning "UEFI image skipped: WSL with sgdisk, dosfstools and mtools is required"
+}
+
 # ---------- ISO (El Torito floppy emulation) ----------
 $IsoPath = Join-Path $OutDir "solOS.iso"
 $IsoSize = 0
 $UseWsl = $false
 $HaveXorriso = [bool](Get-Command "xorriso" -ErrorAction SilentlyContinue)
-if (-not $HaveXorriso -and (Get-Command "wsl" -ErrorAction SilentlyContinue)) {
+if (-not $HaveXorriso -and $HaveWsl) {
     $wslCheck = & wsl -e sh -c "command -v xorriso" 2>$null
     if ($LASTEXITCODE -eq 0 -and $wslCheck) {
         $HaveXorriso = $true
@@ -63,8 +91,6 @@ if (-not $HaveXorriso -and (Get-Command "wsl" -ErrorAction SilentlyContinue)) {
 
 if ($HaveXorriso) {
     if ($UseWsl) {
-        $WslPathArg = $PSScriptRoot -replace '\\', '/'
-        $WslRoot = (& wsl -e wslpath -u $WslPathArg).Trim()
         & wsl -e bash "$WslRoot/tools/make_iso.sh"
         if ($LASTEXITCODE -ne 0) { throw "ISO build failed (make_iso.sh via WSL)" }
     } else {
@@ -146,6 +172,10 @@ $Info = @(
     "image         : $ImageSize bytes",
     "image path    : build/solOS.img"
 )
+if (Test-Path $UefiPath) {
+    $Info += "uefi image    : $UefiSize bytes"
+    $Info += "uefi path     : build/solOS-uefi.img"
+}
 if (Test-Path $IsoPath) {
     $Info += "iso           : $IsoSize bytes"
     $Info += "iso path      : build/solOS.iso"
@@ -153,6 +183,8 @@ if (Test-Path $IsoPath) {
 $Info | Set-Content -Path (Join-Path $OutDir "build-info.txt") -Encoding ASCII
 
 Write-Host "==> Done: build\solOS.img ($ImageSize bytes)" -ForegroundColor Green
+if (Test-Path $UefiPath) { Write-Host "==> Done: build\solOS-uefi.img ($UefiSize bytes)" -ForegroundColor Green }
 Write-Host "    solOS $OsVersion, kernel $KernelCommit, shlang $ShlangCommit" -ForegroundColor Green
 Write-Host ""
-Write-Host "Run:  powershell -ExecutionPolicy Bypass -File run.ps1" -ForegroundColor Yellow
+Write-Host "Run BIOS: powershell -ExecutionPolicy Bypass -File run.ps1" -ForegroundColor Yellow
+Write-Host "Run UEFI: powershell -ExecutionPolicy Bypass -File run.ps1 -Uefi" -ForegroundColor Yellow
