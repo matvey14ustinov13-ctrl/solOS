@@ -49,7 +49,10 @@ Hello from script
   - права `root CMD`, команды `svc list/start/stop/restart`, `sysinf`, `version`, `clear`, `reboot`, `help`
 - Bump-аллокатор `alloc` (куча 224 КБ)
 - Демо-файлы при старте: `/sys/version` и `/home/user/hello.cmd`
-- Единая сборка образа `build/solOS.img` (1 МБ) и запуск в QEMU
+- Единая сборка:
+  - `build/solOS.img` — raw-образ диска (1 МБ);
+  - `build/solOS.iso` — загрузочный ISO (El Torito, floppy-эмуляция, ~1.8 МБ);
+  - запуск обоих образов в QEMU
 
 ## Быстрый старт
 
@@ -80,27 +83,42 @@ Linux / macOS:
 bash build.sh
 ```
 
-Результат: `build/solOS.img` и `build/build-info.txt`.
+Результат: `build/solOS.img`, `build/solOS.iso` и `build/build-info.txt`.
 Полная очистка: `build.ps1 -Clean` или `bash build.sh --clean`.
+
+ISO собирается через `xorriso` (на Windows скрипт использует WSL, если
+`xorriso` не установлен в самом Windows). Если `xorriso` недоступен, сборка
+продолжается без ISO с предупреждением.
 
 ### Запуск в QEMU
 
-Windows:
+Raw-образ:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
 
-Linux / macOS:
-
 ```bash
 bash run.sh
+```
+
+ISO-образ (как CD-ROM):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run.ps1 -Iso
+```
+
+```bash
+bash run.sh --iso
+# или напрямую:
+qemu-system-x86_64 -cdrom build/solOS.iso -boot d
 ```
 
 Отладка (маркеры через порт `0xE9` пишутся в `debug.log`):
 
 ```bash
 qemu-system-x86_64 -drive format=raw,file=build/solOS.img -debugcon file:debug.log
+qemu-system-x86_64 -cdrom build/solOS.iso -boot d -debugcon file:debug.log
 # или
 bash run.sh -debugcon file:debug.log
 ```
@@ -115,8 +133,10 @@ bash run.sh -debugcon file:debug.log
   (нужны `libcore`, `liballoc`, `libcompiler_builtins` из sysroot)
 - **Git** (для сабмодулей)
 - **QEMU** 6.0+ (для запуска)
+- **xorriso** (для сборки ISO; на Windows допускается `xorriso` внутри WSL)
 
-Для запуска: x86_64 с Long Mode, минимум 16 МБ RAM.
+Для запуска: x86_64 с Long Mode, минимум 16 МБ RAM. ISO загружается через
+Legacy BIOS (El Torito floppy-эмуляция); raw-образ — через Legacy BIOS с диска/USB.
 
 ## Структура репозитория
 
@@ -126,12 +146,15 @@ solOS/
   shlang/        — git-сабмодуль: язык shell-скриптов (core + alloc)
   build.ps1      — сборка образа ОС под Windows
   build.sh       — сборка образа ОС под Linux/macOS
-  run.ps1        — запуск QEMU под Windows
-  run.sh         — запуск QEMU под Linux/macOS
+  run.ps1        — запуск QEMU под Windows (raw или `-Iso`)
+  run.sh         — запуск QEMU под Linux/macOS (raw или `--iso`)
+  tools/
+    make_iso.sh  — сборка загрузочного ISO через xorriso
   VERSION        — версия ОС
   ROADMAP.md     — план развития
   LICENSE        — GPLv3 (ядро), shlang распространяется под MIT
-  build/         — результаты сборки (не коммитятся)
+  build/         — результаты сборки (не коммитятся):
+                   solOS.img, solOS.iso, build-info.txt
 ```
 
 Сабмодуль `kernel` сам содержит сабмодуль `shlang` (по пути `kernel/shlang`) —
@@ -169,7 +192,7 @@ cargo test
 
 ## Ограничения текущей версии
 
-- Только Legacy BIOS, без UEFI и без установщика на диск
+- Только Legacy BIOS (raw-диск/USB и ISO El Torito), без UEFI и без установщика на диск
 - Нет прерываний: клавиатура опрашивается, потоки переключаются кооперативно
 - Init и shell встроены в ядро: нет ring 3, ELF и системных вызовов
 - Файловая система только в памяти (нет дискового драйвера и постоянной ФС)

@@ -60,6 +60,18 @@ SHLANG_COMMIT="$(short_commit "$SCRIPT_DIR/shlang")"
 IMAGE_SIZE="$(wc -c < "$OUT_DIR/solOS.img" | tr -d ' ')"
 KERNEL_SIZE="$(wc -c < "$KERNEL_DIR/build/kernel.bin" | tr -d ' ')"
 
+ISO_LINE=""
+if command -v xorriso >/dev/null 2>&1 || [ -x /usr/sbin/xorriso ]; then
+    bash "$SCRIPT_DIR/tools/make_iso.sh"
+    if [ -f "$OUT_DIR/solOS.iso" ]; then
+        ISO_SIZE="$(wc -c < "$OUT_DIR/solOS.iso" | tr -d ' ')"
+        ISO_LINE="iso           : $ISO_SIZE bytes
+iso path      : build/solOS.iso"
+    fi
+else
+    echo "Warning: xorriso not found - ISO build skipped (install xorriso)" >&2
+fi
+
 cat > "$OUT_DIR/build-info.txt" <<EOF
 solOS $OS_VERSION
 kernel commit : $KERNEL_COMMIT
@@ -67,9 +79,13 @@ shlang commit : $SHLANG_COMMIT
 kernel binary : $KERNEL_SIZE bytes
 image         : $IMAGE_SIZE bytes
 image path    : build/solOS.img
+$ISO_LINE
 EOF
 
 echo "==> Done: build/solOS.img ($IMAGE_SIZE bytes)"
+if [ -f "$OUT_DIR/solOS.iso" ]; then
+    echo "==> Done: build/solOS.iso ($ISO_SIZE bytes)"
+fi
 echo "    solOS $OS_VERSION, kernel $KERNEL_COMMIT, shlang $SHLANG_COMMIT"
 echo ""
 echo "Run:  bash run.sh"

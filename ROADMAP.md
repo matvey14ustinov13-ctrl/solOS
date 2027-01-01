@@ -5,7 +5,9 @@
 - Отдельный репозиторий-компоновка `solOS`
 - Ядро `kernel` и язык `shlang` подключены как git-сабмодули
 - Единые скрипты сборки (`build.ps1`, `build.sh`) и запуска (`run.ps1`, `run.sh`)
-- Загрузочный образ `build/solOS.img` (1 МБ), `build/build-info.txt`
+- Загрузочный образ `build/solOS.img` (1 МБ), загрузочный ISO `build/solOS.iso`
+  (El Torito floppy-эмуляция, xorriso), `build/build-info.txt`
+- Загрузчик читает ядро через INT 13h CHS (совместим с raw-диском/USB и ISO)
 - В составе: Legacy BIOS загрузчик, Long Mode, VGA, PS/2, встроенный init,
   кооперативный планировщик, shlang-shell, ramfs, bump-аллокатор
 

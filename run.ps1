@@ -1,9 +1,10 @@
 # ===================================================================
 #  run.ps1 - run solOS in QEMU (Windows)
-#  Run:  powershell -ExecutionPolicy Bypass -File run.ps1
+#  Run:  powershell -ExecutionPolicy Bypass -File run.ps1 [-Iso]
 # ===================================================================
 param(
     [string]$Image = "",
+    [switch]$Iso,
     [switch]$WithDebug,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ExtraArgs
@@ -14,7 +15,11 @@ Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory = $PSScriptRoot
 
 if (-not $Image) {
-    $Image = Join-Path $PSScriptRoot "build\solOS.img"
+    if ($Iso) {
+        $Image = Join-Path $PSScriptRoot "build\solOS.iso"
+    } else {
+        $Image = Join-Path $PSScriptRoot "build\solOS.img"
+    }
 }
 if (-not (Test-Path $Image)) {
     throw "OS image not found: $Image. Build first: powershell -ExecutionPolicy Bypass -File build.ps1"
@@ -29,7 +34,11 @@ if ($qemuCmd) {
     throw "qemu-system-x86_64.exe not found (install QEMU or add it to PATH)"
 }
 
-$qemuArgs = @("-drive", "format=raw,file=$Image")
+if ($Iso) {
+    $qemuArgs = @("-cdrom", $Image, "-boot", "d")
+} else {
+    $qemuArgs = @("-drive", "format=raw,file=$Image")
+}
 if ($WithDebug) {
     $qemuArgs += @("-debugcon", "file:debug.log")
 }
@@ -37,6 +46,10 @@ if ($ExtraArgs) {
     $qemuArgs += $ExtraArgs
 }
 
-Write-Host "==> Starting solOS in QEMU: $Image" -ForegroundColor Cyan
+if ($Iso) {
+    Write-Host "==> Starting solOS ISO in QEMU: $Image" -ForegroundColor Cyan
+} else {
+    Write-Host "==> Starting solOS raw image in QEMU: $Image" -ForegroundColor Cyan
+}
 & $qemu @qemuArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

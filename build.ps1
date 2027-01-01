@@ -48,6 +48,47 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutImage = Join-Path $OutDir "solOS.img"
 Copy-Item $KernelImage $OutImage -Force
 
+# ---------- ISO (El Torito floppy emulation) ----------
+$IsoPath = Join-Path $OutDir "solOS.iso"
+$IsoSize = 0
+$UseWsl = $false
+$HaveXorriso = [bool](Get-Command "xorriso" -ErrorAction SilentlyContinue)
+if (-not $HaveXorriso -and (Get-Command "wsl" -ErrorAction SilentlyContinue)) {
+    $wslCheck = & wsl -e sh -c "command -v xorriso" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $wslCheck) {
+        $HaveXorriso = $true
+        $UseWsl = $true
+    }
+}
+
+if ($HaveXorriso) {
+    if ($UseWsl) {
+        $WslPathArg = $PSScriptRoot -replace '\\', '/'
+        $WslRoot = (& wsl -e wslpath -u $WslPathArg).Trim()
+        & wsl -e bash "$WslRoot/tools/make_iso.sh"
+        if ($LASTEXITCODE -ne 0) { throw "ISO build failed (make_iso.sh via WSL)" }
+    } else {
+        $Stage = Join-Path $OutDir "iso-root"
+        Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+        Copy-Item $KernelImage (Join-Path $Stage "boot.img") -Force
+        $fs = [System.IO.File]::Open((Join-Path $Stage "boot.img"), [System.IO.FileMode]::Open)
+        $fs.SetLength(1440 * 1024)
+        $fs.Close()
+        Copy-Item (Join-Path $PSScriptRoot "VERSION") (Join-Path $Stage "VERSION") -Force
+        Copy-Item (Join-Path $PSScriptRoot "README.md") (Join-Path $Stage "README.md") -Force
+        Copy-Item (Join-Path $PSScriptRoot "LICENSE") (Join-Path $Stage "LICENSE") -Force
+        & xorriso -as mkisofs -o $IsoPath -V "SOLOS" -b boot.img $Stage | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "xorriso failed" }
+        Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
+    }
+    if (-not (Test-Path $IsoPath)) { throw "ISO was not produced: $IsoPath" }
+    $IsoSize = (Get-Item $IsoPath).Length
+    Write-Host "==> Done: build\solOS.iso ($IsoSize bytes)" -ForegroundColor Green
+} else {
+    Write-Warning "xorriso not found (native or WSL) - ISO build skipped"
+}
+
 function Get-ShortCommit([string]$Path) {
     try {
         $c = & git -C $Path rev-parse --short HEAD 2>$null
@@ -69,6 +110,10 @@ $Info = @(
     "image         : $ImageSize bytes",
     "image path    : build/solOS.img"
 )
+if (Test-Path $IsoPath) {
+    $Info += "iso           : $IsoSize bytes"
+    $Info += "iso path      : build/solOS.iso"
+}
 $Info | Set-Content -Path (Join-Path $OutDir "build-info.txt") -Encoding ASCII
 
 Write-Host "==> Done: build\solOS.img ($ImageSize bytes)" -ForegroundColor Green

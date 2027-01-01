@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # ===================================================================
 #  run.sh - run solOS in QEMU (Linux / macOS)
-#  Usage: bash run.sh [extra qemu args...]
-#  Env:   SOLOS_IMAGE=path/to/image.img
+#  Usage: bash run.sh [--iso] [extra qemu args...]
+#  Env:   SOLOS_IMAGE=path/to/image
 # ===================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-IMG="${SOLOS_IMAGE:-$SCRIPT_DIR/build/solOS.img}"
+ISO_MODE=0
+if [ "${1:-}" = "--iso" ]; then
+    ISO_MODE=1
+    shift
+fi
+
+if [ "$ISO_MODE" -eq 1 ]; then
+    IMG="${SOLOS_IMAGE:-$SCRIPT_DIR/build/solOS.iso}"
+else
+    IMG="${SOLOS_IMAGE:-$SCRIPT_DIR/build/solOS.img}"
+fi
 
 if [ ! -f "$IMG" ]; then
     echo "Error: OS image not found: $IMG" >&2
@@ -26,5 +36,10 @@ else
     exit 1
 fi
 
-echo "==> Starting solOS in QEMU: $IMG"
-exec "$QEMU" -drive "format=raw,file=$IMG" "$@"
+if [ "$ISO_MODE" -eq 1 ]; then
+    echo "==> Starting solOS ISO in QEMU: $IMG"
+    exec "$QEMU" -cdrom "$IMG" -boot d "$@"
+else
+    echo "==> Starting solOS raw image in QEMU: $IMG"
+    exec "$QEMU" -drive "format=raw,file=$IMG" "$@"
+fi
