@@ -1,0 +1,4 @@
+/build/
+*.img
+debug.log
+qemu.log
